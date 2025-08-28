@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>お酒トリビアクイズ（四択・安全版）</title>
+  <style>
+    body{font-family:system-ui, sans-serif; max-width:720px; margin:24px auto; padding:0 12px;}
+    .card{border:1px solid #ddd; border-radius:12px; padding:16px; margin:12px 0;}
+    button{padding:10px 14px; border-radius:10px; border:1px solid #ccc; cursor:pointer}
+    .choices{display:grid; gap:8px; grid-template-columns:1fr 1fr;}
+    .center{display:flex; gap:8px; justify-content:center; align-items:center; margin-top:12px}
+    .muted{color:#666}
+    .correct{border:1px solid #9acd32; padding:4px 8px; border-radius:8px;}
+    .wrong{border:1px solid #ff7f7f; padding:4px 8px; border-radius:8px;}
+  </style>
+</head>
+<body>
+  <h1>お酒トリビアクイズ（四択・安全版）</h1>
+  <p class="muted">※ 正解はサーバ側のみ保持。各回答は <code>/api/validate</code> で判定し、最後に <code>/api/submit</code> で保存します。飲酒は法令と健康に配慮し、未成年の飲酒は法律で禁止されています。</p>
+  <div id="app" class="card">読み込み中…</div>
+  <script>
+    const el = document.getElementById('app');
+    let items = [];
+    let idx = 0;
+    let score = 0;
+    let givenAnswers = []; // {id, choice, correct}
+
+    async function load(){
+      const res = await fetch('/api/quiz?limit=10');
+      const data = await res.json();
+      items = data.items;
+      idx = 0; score = 0; givenAnswers = [];
+      render();
+    }
+
+    function render(){
+      if(idx >= items.length){
+        el.innerHTML = `
+          <h2>結果</h2>
+          <p>スコア：${score} / ${items.length}</p>
+          <div class="center">
+            <button onclick="submitResult()">結果を保存</button>
+            <button onclick="load()">もう一度</button>
+          </div>
+          <div class="card">
+            <h3>回答一覧</h3>
+            <ol>
+              ${givenAnswers.map(a => `<li class="\${a.correct ? 'correct':'wrong'}">QID \${a.id} : 選択「\${a.choice}」 → \${a.correct ? '正解' : '不正解'}</li>`).join('')}
+            </ol>
+          </div>
+        `;
+        return;
+      }
+      const q = items[idx];
+      el.innerHTML = `
+        <div class="card">
+          <h2>第 ${idx+1} 問</h2>
+          <p>${q.prompt}</p>
+          <div class="choices">
+            ${q.choices.map(c => `<button onclick="answer(${q.id}, '${encodeURIComponent(c)}')">${c}</button>`).join('')}
+          </div>
+          <div class="center"><small class="muted">${idx+1} / ${items.length}</small></div>
+        </div>
+      `;
+    }
+
+    async function answer(id, encodedChoice){
+      const choice = decodeURIComponent(encodedChoice);
+      const res = await fetch('/api/validate', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ id, choice })
+      });
+      const data = await res.json();
+      const isCorrect = !!data.correct;
+      if(isCorrect) score++;
+      givenAnswers.push({ id, choice, correct: isCorrect });
+      idx++;
+      render();
+    }
+
+    async function submitResult(){
+      const payload = { answers: givenAnswers.map(a => ({ id: a.id, choice: a.choice })) };
+      const res = await fetch('/api/submit', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if(data && data.resultId){
+        alert(`保存しました。結果ID: ${data.resultId}（${data.correct_count}/${data.total}）`);
+      }else{
+        alert('保存に失敗しました');
+      }
+    }
+
+    load();
+  </script>
+</body>
+</html>
